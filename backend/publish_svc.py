@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import time
-from fastapi import APIRouter, Header, HTTPException
+import uuid
 
-from audit_svc import write_audit, write_history
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.responses import JSONResponse
+
+from audit_svc import record_publish_lose, write_audit, write_history
 from auth import current_user, require_writer
 from db import connect, rows_to_list
-from locks import acquire, release
+from locks import LockHeld, acquire, release
 from policies import assert_playlist_ready, assert_screen_online, assert_window_open
 from validators import require_positive_int, require_title
 
@@ -68,7 +71,7 @@ def _load_refs(conn, screen_id, playlist_id, window_id):
 
 @router.post("/official")
 def publish_official(body: dict, authorization: str | None = Header(default=None)):
-    """甲路径：同事务写入正式发布并升版本。"""
+    """甲路径：同事务写入正式发布并升版本；抢败记账并拒成功句。"""
     user = current_user(authorization)
     require_writer(user)
     screen_id = require_positive_int(body.get("screen_id"), "屏幕编号")
@@ -79,9 +82,30 @@ def publish_official(body: dict, authorization: str | None = Header(default=None
     lock_key = f"publish:{screen_id}"
     try:
         acquire(lock_key, user["username"])
-    except HTTPException:
-        # BUGFIX-10 埋雷：抢败仍回成功句，且不写败方账
-        return {"ok": True, "path": "official", "version": 0, "lost": True}
+    except LockHeld as held:
+        # 抢败：同票同事务写败方账（+历史+审计），正式区零增，禁止成功句。
+        ticket = f"lose-{uuid.uuid4().hex}"
+        recorded = record_publish_lose(
+            screen_id=screen_id,
+            lock_key=lock_key,
+            ticket=ticket,
+            winner=held.holder,
+            contender=user["username"],
+            detail=f"抢锁失败：{summary}",
+        )
+        return JSONResponse(
+            status_code=409,
+            content={
+                "ok": False,
+                "lost": True,
+                "path": "official",
+                "ticket": recorded["ticket"],
+                "ledger_id": recorded["ledger_id"],
+                "winner": held.holder,
+                "official_version": recorded["official_version"],
+                "message": f"抢锁失败，已记败方账；资源由 {held.holder} 持有",
+            },
+        )
     try:
         with connect() as conn:
             _load_refs(conn, screen_id, playlist_id, window_id)

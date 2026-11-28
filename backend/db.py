@@ -175,6 +175,20 @@ CREATE TABLE IF NOT EXISTS write_locks(
   holder TEXT NOT NULL,
   expires_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS publish_lose_ledger(
+  id INTEGER PRIMARY KEY,
+  screen_id INTEGER NOT NULL REFERENCES screens(id),
+  lock_key TEXT NOT NULL DEFAULT '',
+  ticket TEXT UNIQUE,
+  winner TEXT NOT NULL DEFAULT '',
+  contender TEXT NOT NULL DEFAULT '',
+  official_version INTEGER,
+  official_publication_id INTEGER,
+  detail TEXT NOT NULL DEFAULT '',
+  created_at REAL NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_publish_lose_ledger_screen ON publish_lose_ledger(screen_id);
 CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY,
   actor TEXT NOT NULL,

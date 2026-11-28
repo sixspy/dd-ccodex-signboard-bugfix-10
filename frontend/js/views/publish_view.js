@@ -19,6 +19,10 @@ window.SB_VIEWS["publish-view"] = {
           <button class="primary" @click="promote">升正影子</button>
         </div>
         <p class="err" v-if="error">{{ error }}</p>
+        <p class="err" v-if="loseInfo">
+          抢败：未上屏（正式区零改），已记败方账 ticket={{ loseInfo.ticket }}
+          （胜者 {{ loseInfo.winner }}，正式版本 {{ loseInfo.official_version }}）
+        </p>
         <p v-if="msg">{{ msg }}</p>
       </div>
       <div class="panel">
@@ -49,7 +53,7 @@ window.SB_VIEWS["publish-view"] = {
   data() {
     return {
       form: { screen_id: 1, playlist_id: 1, window_id: 1, summary: "编排发布" },
-      shadowId: null, official: [], shadows: [], error: "", msg: ""
+      shadowId: null, official: [], shadows: [], error: "", msg: "", loseInfo: null
     };
   },
   async mounted() { await this.reload(); },
@@ -59,11 +63,21 @@ window.SB_VIEWS["publish-view"] = {
       this.shadows = (await SB.api("/api/publish/shadows")).items;
     },
     async official() {
-      this.error = ""; this.msg = "";
+      this.error = ""; this.msg = ""; this.loseInfo = null;
       try {
         const r = await SB.api("/api/publish/official", { method: "POST", body: JSON.stringify(this.form) });
         this.msg = "正式发布完成 version=" + r.version; await this.reload();
-      } catch (e) { this.error = e.message; }
+      } catch (e) {
+        // 抢败：接口以 409 拒成功句并携带同票，页面不得显示成功
+        const d = e.data || {};
+        if (d.lost) {
+          this.loseInfo = d;
+          this.msg = "";
+          await this.reload();
+        } else {
+          this.error = e.message;
+        }
+      }
     },
     async shadow() {
       this.error = ""; this.msg = "";

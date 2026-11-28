@@ -23,8 +23,21 @@ def dashboard(authorization: str | None = Header(default=None)):
             "SELECT COUNT(*) c FROM publish_shadows WHERE status='open'"
         ).fetchone()["c"]
         panics = conn.execute("SELECT COUNT(*) c FROM panic_events").fetchone()["c"]
-        # BUGFIX-10 埋雷：空败方账仍显示已复核抢败计数
-        lose_ok = 1
+        # 抢败账面以实账行为准：空账/半票一律不算「已复核」，禁止假绿。
+        lose_rows = conn.execute(
+            """
+            SELECT COUNT(*) c,
+                   COALESCE(SUM(
+                     CASE WHEN ticket IS NOT NULL AND ticket <> ''
+                               AND winner <> '' AND contender <> ''
+                               AND official_version IS NOT NULL
+                          THEN 1 ELSE 0 END
+                   ), 0) c_full
+            FROM publish_lose_ledger
+            """
+        ).fetchone()
+        lose_count = lose_rows["c"]
+        lose_full = lose_rows["c_full"]
         overrides = conn.execute(
             "SELECT COUNT(*) c FROM overrides WHERE official=1 AND active=1"
         ).fetchone()["c"]
@@ -40,4 +53,7 @@ def dashboard(authorization: str | None = Header(default=None)):
         "open_shadows": shadows,
         "panic_events": panics,
         "active_overrides": overrides,
+        "lose_ledger_count": lose_count,
+        "lose_ledger_full": lose_full,
+        "lose_ledger_reviewed": lose_count > 0 and lose_full == lose_count,
     }
